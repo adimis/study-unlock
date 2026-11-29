@@ -62,7 +62,7 @@ class ParentUnlockActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, 16, 0, 10)
         }
-        val hint = TextView(this).apply {
+        val hintText = TextView(this).apply {
             text = "请输入超级密码，解锁 ${Prefs.UNLOCK_MINUTES} 分钟\n（默认密码 1234）\n密码错误可继续输入，不会反复弹窗"
             textSize = 14f
             setTextColor(Color.parseColor("#6B7280"))
@@ -112,7 +112,7 @@ class ParentUnlockActivity : Activity() {
         }
 
         root.addView(title)
-        root.addView(hint)
+        root.addView(hintText)
         root.addView(input)
         root.addView(feedback)
         root.addView(submit)
