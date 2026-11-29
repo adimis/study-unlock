@@ -14,6 +14,10 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 
+/**
+ * 守护前台服务：未解锁时高频检测，确保 LockActivity 常驻前台；
+ * 一旦被切走立即拉回，直到家长答题+密码解锁或解锁到期。
+ */
 class QuizService : Service() {
 
     private lateinit var prefs: Prefs
@@ -26,7 +30,7 @@ class QuizService : Service() {
             } catch (e: Exception) {
                 Log.e(TAG, "ticker error", e)
             }
-            handler.postDelayed(this, 15_000L)
+            handler.postDelayed(this, 1000L)
         }
     }
 
@@ -47,31 +51,30 @@ class QuizService : Service() {
 
     private fun checkState() {
         if (!prefs.protected) return
-        val now = System.currentTimeMillis()
 
-        if (prefs.isUnlocked(now)) {
-            // 解锁中：到期后立即再弹
+        if (prefs.isUnlocked()) {
+            // 解锁中：到期后立即重新锁定
             if (prefs.nextQuizAt != prefs.unlockUntil) {
                 prefs.nextQuizAt = prefs.unlockUntil
             }
             return
         }
 
-        if (now >= prefs.nextQuizAt) {
-            prefs.nextQuizAt = now + prefs.intervalMin * 60_000L
-            launchQuiz()
+        // 未解锁：锁定界面不在前台则拉回，常驻霸屏
+        if (!LockActivity.isVisible) {
+            launchLock()
         }
     }
 
-    private fun launchQuiz() {
+    private fun launchLock() {
         try {
-            val intent = Intent(this, QuizActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(QuizActivity.EXTRA_MANUAL, false)
+            val intent = Intent(this, LockActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
             startActivity(intent)
         } catch (e: Exception) {
-            Log.e(TAG, "launch quiz failed", e)
+            Log.e(TAG, "launch lock failed", e)
         }
     }
 
@@ -79,9 +82,9 @@ class QuizService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "学习解锁守护",
+                "学习时间守护",
                 NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "定时弹题与守护状态" }
+            ).apply { description = "守护状态与解锁提醒" }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
@@ -97,14 +100,14 @@ class QuizService : Service() {
         val text: String
         if (!prefs.protected) {
             title = "守护未开启"
-            text = "打开主界面开启定时答题守护"
+            text = "打开主界面开启学习时间守护"
         } else if (prefs.isUnlocked()) {
             val min = (prefs.unlockUntil - System.currentTimeMillis()) / 60_000L + 1
             title = "已解锁 · 剩余 ${maxOf(0, min)} 分钟"
-            text = "到期后会立即弹出下一题"
+            text = "到期后自动重新锁定"
         } else {
-            title = "守护中 · 已答对 ${prefs.correctCount}/${Prefs.REQUIRED_CORRECT}"
-            text = "每 ${prefs.intervalMin} 分钟弹题，答对5题解锁30分钟"
+            title = "🔒 守护锁定中"
+            text = "答对 ${prefs.correctCount}/${Prefs.REQUIRED_CORRECT} 题 + 超级密码可解锁"
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)

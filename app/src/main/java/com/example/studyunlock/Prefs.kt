@@ -2,6 +2,7 @@ package com.example.studyunlock
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.security.MessageDigest
 
 class Prefs(context: Context) {
     private val sp: SharedPreferences =
@@ -35,6 +36,17 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_TOTAL_CORRECT, 0)
         set(value) = sp.edit().putInt(KEY_TOTAL_CORRECT, value).apply()
 
+    /** 超级密码的 SHA-256 摘要，默认密码 1234 */
+    var passwordHash: String
+        get() = sp.getString(KEY_PASSWORD_HASH, sha256(DEFAULT_PASSWORD)) ?: sha256(DEFAULT_PASSWORD)
+        set(value) = sp.edit().putString(KEY_PASSWORD_HASH, value).apply()
+
+    fun checkPassword(input: String): Boolean = sha256(input) == passwordHash
+
+    fun setPassword(newPassword: String) {
+        passwordHash = sha256(newPassword)
+    }
+
     fun isUnlocked(now: Long = System.currentTimeMillis()): Boolean = unlockUntil > now
 
     fun unlock(now: Long = System.currentTimeMillis(), minutes: Int = UNLOCK_MINUTES) {
@@ -57,8 +69,15 @@ class Prefs(context: Context) {
         private const val KEY_NEXT_QUIZ = "next_quiz_at"
         private const val KEY_TOTAL_ANSWERED = "total_answered"
         private const val KEY_TOTAL_CORRECT = "total_correct"
+        private const val KEY_PASSWORD_HASH = "password_hash"
 
+        const val DEFAULT_PASSWORD = "1234"
         const val UNLOCK_MINUTES = 30
         const val REQUIRED_CORRECT = 5
+
+        fun sha256(input: String): String {
+            val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        }
     }
 }
