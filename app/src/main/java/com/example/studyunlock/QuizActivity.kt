@@ -53,7 +53,7 @@ class QuizActivity : Activity() {
     }
 
     override fun onResume() {
-        super::onResume()
+        super.onResume()
         if (::prefs.isInitialized && prefs.isUnlocked() && current != null) {
             // 解锁后在界面停留不强制关闭，等待用户点"完成"
         }
