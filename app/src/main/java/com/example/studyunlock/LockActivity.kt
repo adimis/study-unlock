@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
@@ -24,7 +25,7 @@ import androidx.core.content.ContextCompat
 
 /**
  * 全屏锁定答题界面：未解锁时常驻前台，切走会自动拉回。
- * 答对 5 题后必须输入家长超级密码才能解锁退出。
+ * 两种解锁方式（满足其一即可）：答对 5 道题，或家长输入超级密码。
  */
 class LockActivity : Activity() {
 
@@ -34,8 +35,8 @@ class LockActivity : Activity() {
     private lateinit var stemText: TextView
     private lateinit var feedbackText: TextView
     private lateinit var optionsBox: LinearLayout
+    private lateinit var parentBtn: Button
     private var current: Question? = null
-    private var waitingPassword = false
     private val handler = Handler(Looper.getMainLooper())
 
     private val relaunch = Runnable {
@@ -59,12 +60,7 @@ class LockActivity : Activity() {
 
         buildUi()
         askNotificationPermissionIfNeeded()
-
-        if (prefs.correctCount >= Prefs.REQUIRED_CORRECT) {
-            showPasswordInput()
-        } else {
-            nextQuestion()
-        }
+        nextQuestion()
     }
 
     override fun onResume() {
@@ -125,7 +121,7 @@ class LockActivity : Activity() {
             setPadding(0, 0, 0, 6)
         }
         val hint = TextView(this).apply {
-            text = "答对 5 道题 + 输入家长超级密码才能解锁"
+            text = "答对 ${Prefs.REQUIRED_CORRECT} 题，或家长输入超级密码，即可解锁"
             textSize = 13f
             setTextColor(Color.parseColor("#6B7280"))
             gravity = Gravity.CENTER
@@ -144,6 +140,14 @@ class LockActivity : Activity() {
             setPadding(4, 22, 4, 8)
             gravity = Gravity.CENTER
         }
+        parentBtn = Button(this).apply {
+            text = "🔑 家长解锁（输入超级密码）"
+            textSize = 14f
+            isAllCaps = false
+            setTextColor(Color.parseColor("#1D4ED8"))
+            setPadding(12, 14, 12, 14)
+            setOnClickListener { showParentUnlock() }
+        }
 
         root.addView(subjectText)
         root.addView(progressText)
@@ -151,6 +155,7 @@ class LockActivity : Activity() {
         root.addView(stemText)
         root.addView(optionsBox)
         root.addView(feedbackText)
+        root.addView(parentBtn)
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
@@ -166,7 +171,7 @@ class LockActivity : Activity() {
     }
 
     private fun nextQuestion() {
-        waitingPassword = false
+        parentBtn.visibility = View.VISIBLE
         val q = QuestionBank.randomQuestion()
         current = q
         subjectText.text = "🔒 学习时间守护中 · ${q.subject}题"
@@ -210,19 +215,26 @@ class LockActivity : Activity() {
         handler.postDelayed({
             if (isFinishing || isDestroyed) return@postDelayed
             if (prefs.correctCount >= Prefs.REQUIRED_CORRECT) {
-                showPasswordInput()
+                doUnlock("答对 ${Prefs.REQUIRED_CORRECT} 题")
             } else {
                 nextQuestion()
             }
         }, 1000)
     }
 
-    private fun showPasswordInput() {
-        waitingPassword = true
-        subjectText.text = "🔐 最后一步：家长解锁"
-        progressText.text = "已答对 ${Prefs.REQUIRED_CORRECT} 题"
-        stemText.text = "请输入家长设置的超级密码\n（默认密码 1234，请让家长修改）"
+    /** 满足任一解锁条件：答对5题 或 家长密码正确 */
+    private fun doUnlock(reason: String) {
+        prefs.unlock()
+        Toast.makeText(this, "✅ $reason，解锁 ${Prefs.UNLOCK_MINUTES} 分钟", Toast.LENGTH_SHORT).show()
+        finish()
+    }
+
+    private fun showParentUnlock() {
+        subjectText.text = "🔐 家长解锁"
+        progressText.text = "输入超级密码直接解锁"
+        stemText.text = "家长输入超级密码\n（默认密码 1234，请及时修改）"
         feedbackText.text = ""
+        parentBtn.visibility = View.GONE
 
         optionsBox.removeAllViews()
         val input = EditText(this).apply {
@@ -237,28 +249,28 @@ class LockActivity : Activity() {
             text = "解锁并退出"
             textSize = 18f
             setOnClickListener {
-                val value = input.text.toString()
-                if (prefs.checkPassword(value)) {
-                    prefs.unlock()
-                    Toast.makeText(this@LockActivity, "✅ 解锁成功，${Prefs.UNLOCK_MINUTES} 分钟后重新守护", Toast.LENGTH_SHORT).show()
-                    finish()
+                if (prefs.checkPassword(input.text.toString())) {
+                    doUnlock("家长解锁成功")
                 } else {
-                    feedbackText.text = "❌ 密码错误，请重新输入（答错会继续出题）"
+                    feedbackText.text = "❌ 密码错误，请重新输入"
                     feedbackText.setTextColor(Color.parseColor("#B91C1C"))
                     input.text.clear()
-                    handler.postDelayed({
-                        if (!isFinishing && !isDestroyed) nextQuestion()
-                    }, 900)
                 }
             }
         }
+        val back = Button(this).apply {
+            text = "返回答题"
+            textSize = 14f
+            setOnClickListener { nextQuestion() }
+        }
         optionsBox.addView(input)
         optionsBox.addView(submit)
+        optionsBox.addView(back)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        Toast.makeText(this, "答对 5 题并输入超级密码后才能退出", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "答对 ${Prefs.REQUIRED_CORRECT} 题或输入家长超级密码后才能退出", Toast.LENGTH_SHORT).show()
     }
 
     override fun onDestroy() {

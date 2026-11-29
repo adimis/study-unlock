@@ -16,7 +16,7 @@ import androidx.core.app.NotificationCompat
 
 /**
  * 守护前台服务：未解锁时高频检测，确保 LockActivity 常驻前台；
- * 一旦被切走立即拉回，直到家长答题+密码解锁或解锁到期。
+ * 一旦被切走立即拉回，直到答对5题或家长密码解锁、或解锁到期。
  */
 class QuizService : Service() {
 
@@ -107,7 +107,7 @@ class QuizService : Service() {
             text = "到期后自动重新锁定"
         } else {
             title = "🔒 守护锁定中"
-            text = "答对 ${prefs.correctCount}/${Prefs.REQUIRED_CORRECT} 题 + 超级密码可解锁"
+            text = "答对 ${prefs.correctCount}/${Prefs.REQUIRED_CORRECT} 题 或 家长超级密码可解锁"
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)

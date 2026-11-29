@@ -71,7 +71,7 @@ class MainActivity : Activity() {
             setPadding(0, 12, 0, 8)
         }
         val subtitle = TextView(this).apply {
-            text = "答对5题 + 家长超级密码才能解锁"
+            text = "答对5题 或 家长超级密码，均可解锁"
             textSize = 14f
             setTextColor(Color.parseColor("#6B7280"))
             gravity = Gravity.CENTER
@@ -121,7 +121,7 @@ class MainActivity : Activity() {
 
         val notice = TextView(this).apply {
             text = "使用说明：开启守护后，孩子无法切到其他应用。" +
-                "需答对 5 道数学/英语题，再由家长输入超级密码，才能解锁 30 分钟。" +
+                "答对 5 道数学/英语题，或家长输入超级密码，任一即可解锁 30 分钟。" +
                 "默认密码 1234，请尽快修改并告知孩子不要泄露。"
             textSize = 13f
             setTextColor(Color.parseColor("#6B7280"))
