@@ -275,6 +275,7 @@ class LockActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(relaunch)
+        isVisible = false
         super.onDestroy()
     }
 

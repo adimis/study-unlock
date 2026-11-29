@@ -11,16 +11,19 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 
 /**
- * 守护前台服务：未解锁时高频检测，确保 LockActivity 常驻前台；
- * 一旦被切走立即拉回，直到答对5题或家长密码解锁、或解锁到期。
+ * 守护前台服务：未解锁时以全屏悬浮窗霸屏（覆盖所有普通应用）；
+ * 无悬浮窗权限时降级为 LockActivity 反复拉起。
+ * 解锁条件二选一：答对5题 或 家长超级密码；解锁到期自动重新锁定。
  */
 class QuizService : Service() {
 
     private lateinit var prefs: Prefs
+    private var floatingLock: FloatingLockView? = null
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
@@ -50,21 +53,43 @@ class QuizService : Service() {
     }
 
     private fun checkState() {
-        if (!prefs.protected) return
+        if (!prefs.protected) {
+            hideLock()
+            return
+        }
 
         if (prefs.isUnlocked()) {
-            // 解锁中：到期后立即重新锁定
+            // 解锁中：收起悬浮窗，记录到期时间
+            hideLock()
             if (prefs.nextQuizAt != prefs.unlockUntil) {
                 prefs.nextQuizAt = prefs.unlockUntil
             }
             return
         }
 
-        // 未解锁：锁定界面不在前台则拉回，常驻霸屏
-        if (!LockActivity.isVisible) {
-            launchLock()
+        // 未解锁：优先悬浮窗霸屏
+        if (canDrawOverlay()) {
+            if (floatingLock == null) {
+                floatingLock = FloatingLockView(this, prefs) { updateNotification() }
+            }
+            if (!floatingLock!!.isShowing()) {
+                floatingLock!!.show()
+            }
+            // 悬浮窗生效时不依赖 Activity
+            return
         }
+
+        // 降级：无悬浮窗权限，靠 Activity 拉回
+        hideLock()
+        if (!LockActivity.isVisible) launchLock()
     }
+
+    private fun hideLock() {
+        floatingLock?.hide()
+    }
+
+    private fun canDrawOverlay(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
 
     private fun launchLock() {
         try {
@@ -107,7 +132,10 @@ class QuizService : Service() {
             text = "到期后自动重新锁定"
         } else {
             title = "🔒 守护锁定中"
-            text = "答对 ${prefs.correctCount}/${Prefs.REQUIRED_CORRECT} 题 或 家长超级密码可解锁"
+            text = if (canDrawOverlay())
+                "答对 ${prefs.correctCount}/${Prefs.REQUIRED_CORRECT} 题 或 家长超级密码可解锁"
+            else
+                "未授予悬浮窗权限，请到主界面开启"
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -130,6 +158,7 @@ class QuizService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(ticker)
+        hideLock()
         super.onDestroy()
     }
 

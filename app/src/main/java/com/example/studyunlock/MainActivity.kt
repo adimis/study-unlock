@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var progressText: TextView
     private lateinit var statsText: TextView
+    private lateinit var overlayStateText: TextView
     private lateinit var guardButton: Button
     private val handler = Handler(Looper.getMainLooper())
     private val refresh = object : Runnable {
@@ -47,6 +48,11 @@ class MainActivity : Activity() {
         requestPermissionsIfNeeded()
         updateUi()
         handler.post(refresh)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateUi()
     }
 
     override fun onDestroy() {
@@ -119,9 +125,16 @@ class MainActivity : Activity() {
             setOnClickListener { requestOverlay() }
         }
 
+        overlayStateText = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.parseColor("#6B7280"))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 8)
+        }
+
         val notice = TextView(this).apply {
-            text = "使用说明：开启守护后，孩子无法切到其他应用。" +
-                "答对 5 道数学/英语题，或家长输入超级密码，任一即可解锁 30 分钟。" +
+            text = "使用说明：开启守护后，必须先授予「悬浮窗权限」，锁层才能覆盖在所有应用之上，" +
+                "孩子无法切走。答对 5 道数学/英语题，或家长输入超级密码，任一即可解锁 30 分钟。" +
                 "默认密码 1234，请尽快修改并告知孩子不要泄露。"
             textSize = 13f
             setTextColor(Color.parseColor("#6B7280"))
@@ -139,7 +152,7 @@ class MainActivity : Activity() {
 
         listOf(
             title, subtitle, card, guardButton, passwordButton,
-            settingsButton, overlayButton, notice
+            overlayStateText, settingsButton, overlayButton, notice
         ).forEach { root.addView(it) }
 
         setContentView(ScrollView(this).apply { addView(root) })
@@ -148,11 +161,17 @@ class MainActivity : Activity() {
     private fun toggleGuard() {
         val enable = !prefs.protected
         if (enable) {
+            // 霸屏依赖悬浮窗权限，未授予则引导开启，否则锁不住
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "必须先授予「悬浮窗权限」才能锁住屏幕，请点下方按钮开启", Toast.LENGTH_LONG).show()
+                requestOverlay()
+                return
+            }
             prefs.protected = true
             prefs.nextQuizAt = System.currentTimeMillis()
             QuizService.start(this)
-            if (!prefs.isUnlocked()) openLock()
-            Toast.makeText(this, "守护已开启", Toast.LENGTH_SHORT).show()
+            // 有悬浮窗权限时由服务直接铺全屏锁层，无需再拉 Activity
+            Toast.makeText(this, "守护已开启，屏幕已锁定", Toast.LENGTH_SHORT).show()
         } else {
             // 关闭守护需要超级密码，防止孩子自行关闭
             promptPassword { verified ->
@@ -280,5 +299,10 @@ class MainActivity : Activity() {
             progressText.text = "已答对 ${prefs.correctCount}/${Prefs.REQUIRED_CORRECT} 题 · 未解锁前无法离开锁定界面"
         }
         statsText.text = "累计作答 ${prefs.totalAnswered} 题 · 答对 ${prefs.totalCorrect} 题"
+
+        val hasOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+        overlayStateText.text = if (hasOverlay) "✅ 悬浮窗权限：已授予（可霸屏）"
+                                else "⚠️ 悬浮窗权限：未授予（锁不住，请点下方按钮）"
+        overlayStateText.setTextColor(Color.parseColor(if (hasOverlay) "#15803D" else "#DC2626"))
     }
 }
