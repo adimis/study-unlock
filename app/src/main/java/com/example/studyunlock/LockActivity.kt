@@ -253,7 +253,7 @@ class LockActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_PARENT_UNLOCK) {
             parentUnlockOpen = false
-            if (resultCode == RESULT_OK) {
+            if (resultCode == Activity.RESULT_OK) {
                 doUnlock("家长解锁成功")
             } else {
                 nextQuestion()

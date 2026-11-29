@@ -39,9 +39,7 @@ class ParentUnlockActivity : Activity() {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
         } else {
-            @Suppress("DEPRECATION")
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
-            @Suppress("DEPRECATION")
             window.addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -98,7 +96,7 @@ class ParentUnlockActivity : Activity() {
                 if (prefs.checkPassword(input.text.toString())) {
                     prefs.unlock()
                     Toast.makeText(this@ParentUnlockActivity, "✅ 家长解锁成功，${Prefs.UNLOCK_MINUTES} 分钟", Toast.LENGTH_SHORT).show()
-                    finishWith(RESULT_OK)
+                    finishWith(Activity.RESULT_OK)
                 } else {
                     feedback.text = "❌ 密码错误，请重新输入"
                     input.text.clear()
@@ -110,7 +108,7 @@ class ParentUnlockActivity : Activity() {
             text = "返回答题"
             textSize = 15f
             isAllCaps = false
-            setOnClickListener { finishWith(RESULT_CANCELED) }
+            setOnClickListener { finishWith(Activity.RESULT_CANCELED) }
         }
 
         root.addView(title)
@@ -132,7 +130,7 @@ class ParentUnlockActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         // 未解锁时不允许靠返回键退出守护，只能"返回答题"或正确解锁
-        finishWith(RESULT_CANCELED)
+        finishWith(Activity.RESULT_CANCELED)
     }
 
     override fun onDestroy() {
