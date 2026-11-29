@@ -14,7 +14,7 @@ data class Question(
 
 object QuestionBank {
 
-    private const val MATH = """
+    private val MATH = """
 计算：(-3)+5 = ？|-8|2|-2|8|1|异号两数相加，取绝对值较大者的符号，5-3=2
 计算：(-4)×(-2) = ？|-8|8|6|-6|1|同号两数相乘得正，4×2=8
 -7 的绝对值等于？|-7|7|0|1/7|1|负数的绝对值是它的相反数
@@ -117,7 +117,7 @@ object QuestionBank {
 商品原价100元，打8折后售价？|20元|80元|120元|8元|1|100×0.8=80元
 """.trimIndent()
 
-    private const val ENGLISH = """
+    private val ENGLISH = """
 — Good morning! — ____ |Good morning!|Good afternoon!|Good evening!|Good night!|0|早上好应答早上好
 — How are you? — ____ |I'm fine, thanks.|I'm ten.|It's a book.|My name is Tom.|0|询问身体状况
 — What's your name? — ____ |My name is Lily.|I'm fine.|It's red.|Yes, I am.|0|询问姓名
