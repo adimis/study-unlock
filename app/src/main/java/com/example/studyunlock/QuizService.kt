@@ -1,5 +1,6 @@
 package com.example.studyunlock
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -13,6 +14,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 
 /**
@@ -24,6 +26,7 @@ class QuizService : Service() {
 
     private lateinit var prefs: Prefs
     private var floatingLock: FloatingLockView? = null
+    private var lastUnlocked = false
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
@@ -55,16 +58,28 @@ class QuizService : Service() {
     private fun checkState() {
         if (!prefs.protected) {
             hideLock()
+            lastUnlocked = false
             return
         }
 
         if (prefs.isUnlocked()) {
-            // 解锁中：收起悬浮窗，记录到期时间
+            // 解锁中：收起悬浮窗，首次进入解锁态时安排到期闹钟
             hideLock()
-            if (prefs.nextQuizAt != prefs.unlockUntil) {
+            if (!lastUnlocked) {
+                lastUnlocked = true
                 prefs.nextQuizAt = prefs.unlockUntil
+                scheduleExpiryAlarm(prefs.unlockUntil)
             }
             return
+        }
+
+        // 刚刚从解锁态转入锁定态：主动弹出提醒
+        if (lastUnlocked) {
+            lastUnlocked = false
+            cancelExpiryAlarm()
+            Toast.makeText(this, "⏰ 解锁时间到，请继续答题", Toast.LENGTH_LONG).show()
+            // 主动拉起锁机界面（有悬浮窗权限时悬浮窗为主）
+            if (!canDrawOverlay()) launchLock()
         }
 
         // 未解锁：优先悬浮窗霸屏
@@ -75,13 +90,44 @@ class QuizService : Service() {
             if (!floatingLock!!.isShowing()) {
                 floatingLock!!.show()
             }
-            // 悬浮窗生效时不依赖 Activity
             return
         }
 
         // 降级：无悬浮窗权限，靠 Activity 拉回
-        hideLock()
         if (!LockActivity.isVisible) launchLock()
+    }
+
+    /** 解锁到期精确闹钟：即使服务被冻结也能唤醒锁机 */
+    private fun scheduleExpiryAlarm(timeMillis: Long) {
+        if (timeMillis <= System.currentTimeMillis()) return
+        try {
+            val intent = Intent(this, QuizAlarmReceiver::class.java)
+            val pi = PendingIntent.getBroadcast(
+                this, 77, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val am = getSystemService(AlarmManager::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, timeMillis, pi)
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, timeMillis, pi)
+            }
+            Log.d(TAG, "expiry alarm set at $timeMillis")
+        } catch (e: Exception) {
+            Log.e(TAG, "schedule alarm failed", e)
+        }
+    }
+
+    private fun cancelExpiryAlarm() {
+        try {
+            val pi = PendingIntent.getBroadcast(
+                this, 77, Intent(this, QuizAlarmReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            getSystemService(AlarmManager::class.java).cancel(pi)
+        } catch (e: Exception) {
+            Log.e(TAG, "cancel alarm failed", e)
+        }
     }
 
     private fun hideLock() {

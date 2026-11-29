@@ -213,6 +213,38 @@ class FloatingLockView(
 
     private fun showParentUnlock() {
         handler.removeCallbacksAndMessages(null)
+        // 冷静期：点击后留 10 秒倒计时再弹出密码框
+        var left = COOLDOWN_SECONDS
+        subjectText.text = "🔐 家长解锁 · 冷静期"
+        progressText.text = "请稍候 $left 秒"
+        stemText.text = "点击解锁后需等待 $COOLDOWN_SECONDS 秒\n期间可反悔返回继续答题"
+        feedbackText.text = ""
+        optionsBox.removeAllViews()
+        val backBtn = Button(context).apply {
+            text = "返回答题"
+            textSize = 15f
+            isAllCaps = false
+            setOnClickListener { nextQuestion() }
+        }
+        optionsBox.addView(backBtn)
+
+        val countdown = object : Runnable {
+            override fun run() {
+                if (!showing) return
+                left--
+                if (left <= 0) {
+                    showPasswordDialog()
+                } else {
+                    progressText.text = "请稍候 $left 秒"
+                    handler.postDelayed(this, 1000L)
+                }
+            }
+        }
+        handler.postDelayed(countdown, 1000L)
+    }
+
+    private fun showPasswordDialog() {
+        if (!showing) return
         val input = EditText(context).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             hint = "超级密码"
@@ -228,7 +260,7 @@ class FloatingLockView(
                     doUnlock("家长解锁成功")
                 } else {
                     Toast.makeText(context, "密码错误，请重新输入", Toast.LENGTH_SHORT).show()
-                    nextQuestion()
+                    showParentUnlock()
                 }
             }
             .setNegativeButton("返回答题") { _, _ -> nextQuestion() }
@@ -246,5 +278,9 @@ class FloatingLockView(
         } catch (e: Exception) {
             Toast.makeText(context, "无法弹出密码框，请检查悬浮窗权限", Toast.LENGTH_LONG).show()
         }
+    }
+
+    companion object {
+        private const val COOLDOWN_SECONDS = 10
     }
 }

@@ -4,15 +4,26 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
+/**
+ * 解锁到期闹钟：到点后主动唤醒守护，铺悬浮窗并拉起锁机界面，要求继续答题。
+ */
 class QuizAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prefs = Prefs(context)
         if (!prefs.protected || prefs.isUnlocked()) return
 
-        val quiz = Intent(context, QuizActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            putExtra(QuizActivity.EXTRA_MANUAL, false)
+        // 启动守护服务，服务会立即铺全屏悬浮窗
+        QuizService.start(context)
+
+        // 同时拉起锁机界面，确保主动弹出
+        try {
+            val lock = Intent(context, LockActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            context.startActivity(lock)
+        } catch (e: Exception) {
+            // 后台启动受限时忽略，悬浮窗仍会生效
         }
-        context.startActivity(quiz)
     }
 }
