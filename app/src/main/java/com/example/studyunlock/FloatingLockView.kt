@@ -8,12 +8,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -24,18 +22,21 @@ import android.widget.Toast
  * 未解锁时铺满屏幕、吃掉所有触摸事件，孩子无法操作底层应用。
  * 解锁条件二选一：答对 5 题，或家长输入超级密码。
  *
- * 注意：密码输入直接内嵌在悬浮窗内，绝不能用 AlertDialog —— Service context
- * 没有窗口 token，弹 Dialog 会 BadTokenException 导致进程反复闪退。
+ * 注意：家长密码输入已独立为 ParentUnlockActivity，绝不能用 Service context 弹
+ * AlertDialog（无窗口 token 会 BadTokenException），也不在悬浮窗内嵌输入框（会被轮询重建）。
  */
 class FloatingLockView(
     private val context: Context,
     private val prefs: Prefs,
-    private val onUnlock: () -> Unit
+    private val onUnlock: () -> Unit,
+    private val onParentUnlock: () -> Unit
 ) {
     private val wm: WindowManager = context.getSystemService(WindowManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private var rootView: View? = null
     private var showing = false
+    private var parentUnlockRequested = false
+    private var pendingQuestion: Runnable? = null
 
     private lateinit var subjectText: TextView
     private lateinit var progressText: TextView
@@ -52,6 +53,12 @@ class FloatingLockView(
 
     fun show() {
         if (showing || !canDraw()) return
+        // 防止上一次异常退出后残留 view，导致每秒重复 addView（反复弹窗）
+        rootView?.let { old ->
+            if (old.parent != null) {
+                try { wm.removeView(old) } catch (e: Exception) {}
+            }
+        }
         buildView()
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -75,15 +82,23 @@ class FloatingLockView(
             nextQuestion()
         } catch (e: Exception) {
             showing = false
+            rootView?.let { old ->
+                if (old.parent != null) {
+                    try { wm.removeView(old) } catch (e: Exception) {}
+                }
+            }
             rootView = null
         }
     }
 
     fun hide() {
-        handler.removeCallbacksAndMessages(null)
-        if (showing && rootView != null) {
+        pendingQuestion?.let { handler.removeCallbacks(it) }
+        pendingQuestion = null
+        parentUnlockRequested = false
+        val view = rootView
+        if (view != null && view.parent != null) {
             try {
-                wm.removeView(rootView)
+                wm.removeView(view)
             } catch (e: Exception) {
                 // 已移除
             }
@@ -142,7 +157,7 @@ class FloatingLockView(
             isAllCaps = false
             setTextColor(Color.parseColor("#1D4ED8"))
             setPadding(12, 16, 12, 16)
-            setOnClickListener { showPasswordInput() }
+            setOnClickListener { onParentUnlockClicked() }
         }
 
         root.addView(subjectText)
@@ -157,6 +172,8 @@ class FloatingLockView(
 
     private fun nextQuestion() {
         if (!showing) return
+        parentUnlockRequested = false
+        parentBtn.isEnabled = true
         parentBtn.visibility = View.VISIBLE
         val q = QuestionBank.randomQuestion()
         current = q
@@ -198,14 +215,18 @@ class FloatingLockView(
         }
         feedbackText.setTextColor(Color.parseColor(if (correct) "#15803D" else "#B91C1C"))
 
-        handler.postDelayed({
-            if (!showing) return@postDelayed
+        pendingQuestion?.let { handler.removeCallbacks(it) }
+        val runnable = Runnable {
+            pendingQuestion = null
+            if (!showing) return@Runnable
             if (prefs.correctCount >= Prefs.REQUIRED_CORRECT) {
                 doUnlock("答对 ${Prefs.REQUIRED_CORRECT} 题")
             } else {
                 nextQuestion()
             }
-        }, 1000)
+        }
+        pendingQuestion = runnable
+        handler.postDelayed(runnable, 1000)
     }
 
     private fun doUnlock(reason: String) {
@@ -216,49 +237,15 @@ class FloatingLockView(
     }
 
     /**
-     * 家长解锁：直接在悬浮窗内嵌输入框，一按按钮立即显示，家长有充足时间输入。
-     * 不再用 AlertDialog（Service context 无 token 会闪退），也不再有倒计时冷静期。
+     * 家长解锁入口：只负责打开专用 Activity，密码输入全部在那里完成。
+     * 加重复点击保护，避免连点造成多次启动/反复弹窗。
      */
-    private fun showPasswordInput() {
-        handler.removeCallbacksAndMessages(null)
-        parentBtn.visibility = View.GONE
-        subjectText.text = "🔐 家长解锁"
-        progressText.text = "请输入超级密码"
-        stemText.text = "请输入家长设置的超级密码\n（默认 1234，解锁 30 分钟）"
-        feedbackText.text = ""
-
-        optionsBox.removeAllViews()
-        val input = EditText(context).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            hint = "超级密码"
-            textSize = 20f
-            gravity = Gravity.CENTER
-            setPadding(16, 14, 16, 14)
-            setBackgroundColor(Color.WHITE)
-        }
-        val submit = Button(context).apply {
-            text = "解锁并退出"
-            textSize = 18f
-            isAllCaps = false
-            setOnClickListener {
-                val value = input.text.toString()
-                if (prefs.checkPassword(value)) {
-                    doUnlock("家长解锁成功")
-                } else {
-                    feedbackText.text = "❌ 密码错误，请重新输入（有充足时间，别着急）"
-                    feedbackText.setTextColor(Color.parseColor("#B91C1C"))
-                    input.text.clear()
-                }
-            }
-        }
-        val back = Button(context).apply {
-            text = "返回答题"
-            textSize = 14f
-            isAllCaps = false
-            setOnClickListener { nextQuestion() }
-        }
-        optionsBox.addView(input)
-        optionsBox.addView(submit)
-        optionsBox.addView(back)
+    private fun onParentUnlockClicked() {
+        if (parentUnlockRequested || !showing) return
+        parentUnlockRequested = true
+        parentBtn.isEnabled = false
+        pendingQuestion?.let { handler.removeCallbacks(it) }
+        pendingQuestion = null
+        onParentUnlock()
     }
 }

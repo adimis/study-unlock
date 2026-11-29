@@ -44,6 +44,15 @@
             android:turnScreenOn="true"
             android:theme="@style/Theme.StudyUnlock.Quiz" />
 
+        <activity
+            android:name=".ParentUnlockActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showOnLockScreen="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.StudyUnlock.Quiz" />
+
         <service
             android:name=".QuizService"
             android:exported="false"

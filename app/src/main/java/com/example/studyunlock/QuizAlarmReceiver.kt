@@ -15,6 +15,9 @@ class QuizAlarmReceiver : BroadcastReceiver() {
         // 启动守护服务，服务会立即铺全屏悬浮窗
         QuizService.start(context)
 
+        // 家长正在输入密码时不要抢前台，避免反复弹窗
+        if (ParentUnlockActivity.isOpen) return
+
         // 同时拉起锁机界面，确保主动弹出
         try {
             val lock = Intent(context, LockActivity::class.java).apply {

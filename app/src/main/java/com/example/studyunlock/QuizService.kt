@@ -27,6 +27,7 @@ class QuizService : Service() {
     private lateinit var prefs: Prefs
     private var floatingLock: FloatingLockView? = null
     private var lastUnlocked = false
+    private var parentUnlockOpen = false
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
@@ -52,6 +53,11 @@ class QuizService : Service() {
         if (prefs.nextQuizAt == 0L) {
             prefs.nextQuizAt = System.currentTimeMillis()
         }
+        if (intent?.action == ACTION_RECHECK) {
+            // 家长解锁页关闭：恢复守护，避免锁层卡死或重复弹出
+            parentUnlockOpen = false
+            checkState()
+        }
         return START_STICKY
     }
 
@@ -59,8 +65,11 @@ class QuizService : Service() {
         if (!prefs.protected) {
             hideLock()
             lastUnlocked = false
+            parentUnlockOpen = false
             return
         }
+        // 家长正在输入密码：暂停轮询铺窗，否则输入界面会被题目界面反复覆盖
+        if (parentUnlockOpen || ParentUnlockActivity.isOpen) return
 
         if (prefs.isUnlocked()) {
             // 解锁中：收起悬浮窗，首次进入解锁态时安排到期闹钟
@@ -85,7 +94,12 @@ class QuizService : Service() {
         // 未解锁：优先悬浮窗霸屏
         if (canDrawOverlay()) {
             if (floatingLock == null) {
-                floatingLock = FloatingLockView(this, prefs) { updateNotification() }
+                floatingLock = FloatingLockView(
+                    this,
+                    prefs,
+                    onUnlock = { updateNotification() },
+                    onParentUnlock = { openParentUnlock() }
+                )
             }
             if (!floatingLock!!.isShowing()) {
                 floatingLock!!.show()
@@ -95,6 +109,22 @@ class QuizService : Service() {
 
         // 降级：无悬浮窗权限，靠 Activity 拉回
         if (!LockActivity.isVisible) launchLock()
+    }
+
+    /** 由悬浮窗"家长解锁"按钮调用：先收起锁层，再打开独立密码页 */
+    fun openParentUnlock() {
+        if (parentUnlockOpen) return
+        parentUnlockOpen = true
+        hideLock()
+        try {
+            val intent = Intent(this, ParentUnlockActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            parentUnlockOpen = false
+            Log.e(TAG, "open parent unlock failed", e)
+        }
     }
 
     /** 解锁到期精确闹钟：即使服务被冻结也能唤醒锁机 */
@@ -204,6 +234,7 @@ class QuizService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(ticker)
+        parentUnlockOpen = false
         hideLock()
         super.onDestroy()
     }
@@ -214,6 +245,22 @@ class QuizService : Service() {
         private const val TAG = "QuizService"
         private const val CHANNEL_ID = "study_unlock_channel"
         private const val NOTIFY_ID = 1001
+        const val ACTION_RECHECK = "com.example.studyunlock.RECHECK"
+
+        /** 家长解锁页关闭后调用：让守护服务立刻恢复锁层，避免状态卡住 */
+        fun resumeGuard(context: Context) {
+            try {
+                if (!Prefs(context).protected) return
+                val intent = Intent(context, QuizService::class.java).setAction(ACTION_RECHECK)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "resume guard failed", e)
+            }
+        }
 
         fun start(context: Context) {
             val intent = Intent(context, QuizService::class.java)

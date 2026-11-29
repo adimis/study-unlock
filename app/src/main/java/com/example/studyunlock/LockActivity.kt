@@ -38,9 +38,13 @@ class LockActivity : Activity() {
     private lateinit var parentBtn: Button
     private var current: Question? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var lastRelaunchAt = 0L
+    private var parentUnlockOpen = false
 
     private val relaunch = Runnable {
-        if (!prefs.isUnlocked() && !isFinishing && !isDestroyed) {
+        if (!prefs.isUnlocked() && !isFinishing && !isDestroyed &&
+            !parentUnlockOpen && !ParentUnlockActivity.isOpen
+        ) {
             bringToFront()
         }
     }
@@ -86,10 +90,14 @@ class LockActivity : Activity() {
     }
 
     private fun bringToFront() {
+        if (isVisible || parentUnlockOpen || ParentUnlockActivity.isOpen || isFinishing || isDestroyed) return
+        val now = System.currentTimeMillis()
+        // 节流：防止 onPause/onUserLeaveHint 连续触发，造成反复拉起、屏幕闪烁
+        if (now - lastRelaunchAt < 1500L) return
+        lastRelaunchAt = now
         try {
             val intent = Intent(this, LockActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             startActivity(intent)
         } catch (e: Exception) {
@@ -229,43 +237,28 @@ class LockActivity : Activity() {
         finish()
     }
 
+    /** 家长解锁改用独立 Activity，避免在本页反复重建输入界面 */
     private fun showParentUnlock() {
-        subjectText.text = "🔐 家长解锁"
-        progressText.text = "输入超级密码直接解锁"
-        stemText.text = "家长输入超级密码\n（默认密码 1234，请及时修改）"
-        feedbackText.text = ""
-        parentBtn.visibility = View.GONE
-
-        optionsBox.removeAllViews()
-        val input = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            textSize = 20f
-            gravity = Gravity.CENTER
-            setPadding(16, 14, 16, 14)
-            setBackgroundColor(Color.WHITE)
-            hint = "超级密码"
+        if (parentUnlockOpen || isFinishing) return
+        parentUnlockOpen = true
+        handler.removeCallbacks(relaunch)
+        try {
+            startActivityForResult(Intent(this, ParentUnlockActivity::class.java), REQ_PARENT_UNLOCK)
+        } catch (e: Exception) {
+            parentUnlockOpen = false
         }
-        val submit = Button(this).apply {
-            text = "解锁并退出"
-            textSize = 18f
-            setOnClickListener {
-                if (prefs.checkPassword(input.text.toString())) {
-                    doUnlock("家长解锁成功")
-                } else {
-                    feedbackText.text = "❌ 密码错误，请重新输入"
-                    feedbackText.setTextColor(Color.parseColor("#B91C1C"))
-                    input.text.clear()
-                }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PARENT_UNLOCK) {
+            parentUnlockOpen = false
+            if (resultCode == RESULT_OK) {
+                doUnlock("家长解锁成功")
+            } else {
+                nextQuestion()
             }
         }
-        val back = Button(this).apply {
-            text = "返回答题"
-            textSize = 14f
-            setOnClickListener { nextQuestion() }
-        }
-        optionsBox.addView(input)
-        optionsBox.addView(submit)
-        optionsBox.addView(back)
     }
 
     @Deprecated("Deprecated in Java")
@@ -275,11 +268,13 @@ class LockActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(relaunch)
+        parentUnlockOpen = false
         isVisible = false
         super.onDestroy()
     }
 
     companion object {
+        private const val REQ_PARENT_UNLOCK = 2026
         @Volatile
         var isVisible: Boolean = false
     }
