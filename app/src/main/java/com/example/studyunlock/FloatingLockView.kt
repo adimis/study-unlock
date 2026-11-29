@@ -1,6 +1,5 @@
 package com.example.studyunlock
 
-import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -24,6 +23,9 @@ import android.widget.Toast
  * 全屏悬浮窗锁机层：以 SYSTEM_ALERT_WINDOW 覆盖在所有普通应用之上。
  * 未解锁时铺满屏幕、吃掉所有触摸事件，孩子无法操作底层应用。
  * 解锁条件二选一：答对 5 题，或家长输入超级密码。
+ *
+ * 注意：密码输入直接内嵌在悬浮窗内，绝不能用 AlertDialog —— Service context
+ * 没有窗口 token，弹 Dialog 会 BadTokenException 导致进程反复闪退。
  */
 class FloatingLockView(
     private val context: Context,
@@ -40,6 +42,7 @@ class FloatingLockView(
     private lateinit var stemText: TextView
     private lateinit var feedbackText: TextView
     private lateinit var optionsBox: LinearLayout
+    private lateinit var parentBtn: Button
     private var current: Question? = null
 
     fun isShowing(): Boolean = showing
@@ -133,13 +136,13 @@ class FloatingLockView(
             setPadding(4, 24, 4, 10)
             gravity = Gravity.CENTER
         }
-        val parentBtn = Button(context).apply {
+        parentBtn = Button(context).apply {
             text = "🔑 家长解锁（输入超级密码）"
             textSize = 14f
             isAllCaps = false
             setTextColor(Color.parseColor("#1D4ED8"))
             setPadding(12, 16, 12, 16)
-            setOnClickListener { showParentUnlock() }
+            setOnClickListener { showPasswordInput() }
         }
 
         root.addView(subjectText)
@@ -154,6 +157,7 @@ class FloatingLockView(
 
     private fun nextQuestion() {
         if (!showing) return
+        parentBtn.visibility = View.VISIBLE
         val q = QuestionBank.randomQuestion()
         current = q
         subjectText.text = "🔒 学习时间守护中 · ${q.subject}题"
@@ -211,76 +215,50 @@ class FloatingLockView(
         onUnlock()
     }
 
-    private fun showParentUnlock() {
+    /**
+     * 家长解锁：直接在悬浮窗内嵌输入框，一按按钮立即显示，家长有充足时间输入。
+     * 不再用 AlertDialog（Service context 无 token 会闪退），也不再有倒计时冷静期。
+     */
+    private fun showPasswordInput() {
         handler.removeCallbacksAndMessages(null)
-        // 冷静期：点击后留 10 秒倒计时再弹出密码框
-        var left = COOLDOWN_SECONDS
-        subjectText.text = "🔐 家长解锁 · 冷静期"
-        progressText.text = "请稍候 $left 秒"
-        stemText.text = "点击解锁后需等待 $COOLDOWN_SECONDS 秒\n期间可反悔返回继续答题"
+        parentBtn.visibility = View.GONE
+        subjectText.text = "🔐 家长解锁"
+        progressText.text = "请输入超级密码"
+        stemText.text = "请输入家长设置的超级密码\n（默认 1234，解锁 30 分钟）"
         feedbackText.text = ""
+
         optionsBox.removeAllViews()
-        val backBtn = Button(context).apply {
-            text = "返回答题"
-            textSize = 15f
-            isAllCaps = false
-            setOnClickListener { nextQuestion() }
-        }
-        optionsBox.addView(backBtn)
-
-        val countdown = object : Runnable {
-            override fun run() {
-                if (!showing) return
-                left--
-                if (left <= 0) {
-                    showPasswordDialog()
-                } else {
-                    progressText.text = "请稍候 $left 秒"
-                    handler.postDelayed(this, 1000L)
-                }
-            }
-        }
-        handler.postDelayed(countdown, 1000L)
-    }
-
-    private fun showPasswordDialog() {
-        if (!showing) return
         val input = EditText(context).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             hint = "超级密码"
-            textSize = 18f
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setPadding(16, 14, 16, 14)
+            setBackgroundColor(Color.WHITE)
         }
-        val builder = AlertDialog.Builder(context, android.R.style.Theme_Material_Light_Dialog_Alert)
-        val dialog = builder
-            .setTitle("🔐 家长解锁")
-            .setMessage("输入超级密码即可解锁 30 分钟（默认 1234）")
-            .setView(input)
-            .setPositiveButton("解锁") { _, _ ->
-                if (prefs.checkPassword(input.text.toString())) {
+        val submit = Button(context).apply {
+            text = "解锁并退出"
+            textSize = 18f
+            isAllCaps = false
+            setOnClickListener {
+                val value = input.text.toString()
+                if (prefs.checkPassword(value)) {
                     doUnlock("家长解锁成功")
                 } else {
-                    Toast.makeText(context, "密码错误，请重新输入", Toast.LENGTH_SHORT).show()
-                    showParentUnlock()
+                    feedbackText.text = "❌ 密码错误，请重新输入（有充足时间，别着急）"
+                    feedbackText.setTextColor(Color.parseColor("#B91C1C"))
+                    input.text.clear()
                 }
             }
-            .setNegativeButton("返回答题") { _, _ -> nextQuestion() }
-            .setCancelable(false)
-            .create()
-        // 让密码框显示在悬浮窗之上
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-        } else {
-            @Suppress("DEPRECATION")
-            dialog.window?.setType(WindowManager.LayoutParams.TYPE_PHONE)
         }
-        try {
-            dialog.show()
-        } catch (e: Exception) {
-            Toast.makeText(context, "无法弹出密码框，请检查悬浮窗权限", Toast.LENGTH_LONG).show()
+        val back = Button(context).apply {
+            text = "返回答题"
+            textSize = 14f
+            isAllCaps = false
+            setOnClickListener { nextQuestion() }
         }
-    }
-
-    companion object {
-        private const val COOLDOWN_SECONDS = 10
+        optionsBox.addView(input)
+        optionsBox.addView(submit)
+        optionsBox.addView(back)
     }
 }
