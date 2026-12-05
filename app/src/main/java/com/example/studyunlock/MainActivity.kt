@@ -3,6 +3,9 @@ package com.example.studyunlock
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -141,6 +144,15 @@ class MainActivity : Activity() {
             setPadding(16, 20, 16, 8)
         }
 
+        val contact = TextView(this).apply {
+            text = "作者微信：lg2119（点击复制）"
+            textSize = 13f
+            setTextColor(Color.parseColor("#2C7BE5"))
+            gravity = Gravity.CENTER
+            setPadding(0, 12, 0, 16)
+            setOnClickListener { copyWechat() }
+        }
+
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
@@ -152,7 +164,7 @@ class MainActivity : Activity() {
 
         listOf(
             title, subtitle, card, guardButton, passwordButton,
-            overlayStateText, settingsButton, overlayButton, notice
+            overlayStateText, settingsButton, overlayButton, notice, contact
         ).forEach { root.addView(it) }
 
         setContentView(ScrollView(this).apply { addView(root) })
@@ -249,6 +261,12 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    private fun copyWechat() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("作者微信", "lg2119"))
+        Toast.makeText(this, "微信号 lg2119 已复制", Toast.LENGTH_SHORT).show()
     }
 
     private fun openBatterySettings() {
